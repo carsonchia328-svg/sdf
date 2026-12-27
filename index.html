@@ -166,7 +166,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   backdrop-filter:blur(10px);padding:2px 4px env(safe-area-inset-bottom,4px);
 }
 #tabs button{
-  flex:1;padding:7px 0 6px;font-size:11px;color:var(--ink2);
+  flex:1;min-width:0;padding:7px 0 6px;font-size:11px;color:var(--ink2);
   display:flex;flex-direction:column;align-items:center;gap:2px;position:relative;
 }
 #tabs button .ic{
@@ -497,6 +497,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     <button data-tab="xiu" class="on"><span class="ic">修</span>修炼</button>
     <button data-tab="zhan"><span class="ic">战</span>秘境·论剑</button>
     <button data-tab="bag"><span class="ic">囊</span>储物</button>
+    <button data-tab="pet"><span class="ic">兽</span>灵兽</button>
+    <button data-tab="shop"><span class="ic">缘</span>机缘阁</button>
     <button data-tab="task"><span class="ic">卷</span>卷轴</button>
     <button data-tab="rank"><span class="ic">榜</span>仙榜·友</button>
   </nav>
@@ -625,7 +627,11 @@ const ITEMS = {
   xuantie:{name:'玄铁',icon:'铁',desc:'炼器材料'},
   hunshi:{name:'兽魂石',icon:'魂',desc:'灵兽培养'},
   jibao_dan:{name:'机缘石',icon:'晶',desc:'拆解得机缘'},
-  canpi:{name:'残坯',icon:'坯',desc:'炼器失败遗留，可拆玄铁'}
+  canpi:{name:'残坯',icon:'坯',desc:'炼器失败遗留，可拆玄铁'},
+  qixuedan:{name:'回春丹',icon:'血',desc:'服用后恢复 40% 最大气血'},
+  linglidan:{name:'凝灵丹',icon:'灵',desc:'服用后恢复 40% 最大灵力'},
+  shoulingguo:{name:'兽灵果',icon:'果',desc:'灵兽培养材料'},
+  lingchongjinghua:{name:'灵兽精华',icon:'晶',desc:'灵兽进阶培养材料'}
 };
 
 const SECRETS = [
@@ -644,7 +650,9 @@ const DANFANG = {
   zhujidan:{name:'筑基丹',mats:{lingcao:3},lingshi:200,baseRate:0.80,out:'zhujidan'},
   jindandan:{name:'结金丹',mats:{lingcao:5},lingshi:500,baseRate:0.70,out:'jindandan'},
   yuanyingdan:{name:'元婴丹',mats:{lingcao:8},lingshi:1500,baseRate:0.55,out:'yuanyingdan'},
-  huashendan:{name:'化神丹',mats:{lingcao:12},lingshi:4000,baseRate:0.35,out:'huashendan'}
+  huashendan:{name:'化神丹',mats:{lingcao:12},lingshi:4000,baseRate:0.35,out:'huashendan'},
+  qixuedan:{name:'回春丹',mats:{lingcao:2},lingshi:80,baseRate:0.95,out:'qixuedan'},
+  linglidan:{name:'凝灵丹',mats:{lingcao:2},lingshi:80,baseRate:0.95,out:'linglidan'}
 };
 
 const QIFANG = {
@@ -700,7 +708,8 @@ function defaultPlayer(nickname='无名'){
     dailyDate:'', dailyDone:{}, dailyClaimed:{},
     signDay:0, lastSign:0,
     pvpScore:1000, pvpDate:'', pvpCount:0,
-    secretWins:0, pvpWins:0,
+    secretWins:0, secretClears:{}, pvpWins:0,
+    pet:{owned:[],active:null,level:{},exp:{}}, petTower:{floor:0,lastDate:'',today:0},
     started:false
   };
 }
@@ -731,7 +740,7 @@ function saveLocal(){
 function loadLocal(){
   try{
     const s = localStorage.getItem(LS_KEY);
-    if(s) P = Object.assign(defaultPlayer(), JSON.parse(s));
+    if(s) { P = Object.assign(defaultPlayer(), JSON.parse(s)); P.pet=P.pet||{owned:[],active:null,level:{},exp:{}}; P.petTower=P.petTower||{floor:0,lastDate:'',today:0}; P.secretClears=P.secretClears||{}; }
   }catch(e){}
 }
 
@@ -970,6 +979,9 @@ function recomputeStats(){
   P.atk = Math.floor(12 + ri*28 + (P.layer-1)*3 + (sect==='jian'?8+ri*10:0) + (w?.atk||0));
   P.def = Math.floor(6 + ri*13 + (P.layer-1)*1.5 + (sect==='ti'?8+ri*8:0) + (a?.def||0));
   P.crit = 5 + (sect==='jian'?5:0);
+  const petId=P.pet?.active, petLv=petId?Math.max(1,P.pet.level?.[petId]||1):0;
+  if(petId==='turtle') P.maxHp=Math.floor(P.maxHp*(1+petLv*.05));
+  if(petId==='cat') P.atk=Math.floor(P.atk*(1+petLv*.03));
   if(P.hp > P.maxHp) P.hp = P.maxHp;
   if(P.mp > P.maxMp) P.mp = P.maxMp;
 }
@@ -1020,7 +1032,8 @@ function tick(){
     speed *= 0.5;
     P.buffJing = Math.max(0, P.buffJing - elapsed);
   }
-  P.xiuwei += speed * elapsed;
+  const petCultivation=P.pet?.active==='rabbit' ? 1+Math.max(1,P.pet.level?.rabbit||1)*0.03 : 1;
+  P.xiuwei += speed * petCultivation * elapsed;
   P.hp = Math.min(P.maxHp, P.hp + elapsed*3);
   P.mp = Math.min(P.maxMp, P.mp + elapsed*2);
 
@@ -1403,6 +1416,14 @@ function useBagItem(k){
     if(!useItem(k,1)) return;
     P.xiuwei += 50;
     toast('服用聚灵丹，修为+50');
+  } else if(k==='qixuedan') {
+    if(!useItem(k,1)) return;
+    const gain=Math.max(1,Math.floor(P.maxHp*0.4)); P.hp=Math.min(P.maxHp,P.hp+gain);
+    toast('服用回春丹，气血恢复 '+gain);
+  } else if(k==='linglidan') {
+    if(!useItem(k,1)) return;
+    const gain=Math.max(1,Math.floor(P.maxMp*0.4)); P.mp=Math.min(P.maxMp,P.mp+gain);
+    toast('服用凝灵丹，灵力恢复 '+gain);
   } else if(k==='tupo_box'){
     const opts = [
       {k:'zhujidan',n:'筑基丹'},{k:'jindandan',n:'结金丹'},
@@ -1480,12 +1501,14 @@ function makeQi(fangId){
       acc += qq.rate;
       if(r < acc){ q = qq; break; }
     }
+    const tierMult=1+realmIndex()*1.8+(P.layer-1)*0.08;
+    const realmGear=['炼气','筑基','结丹','元婴','化神'][realmIndex()];
     const inst = {
       id: Date.now()+Math.random(),
-      name: f.name, quality: q.name, slot: f.slot,
-      atk: Math.floor((f.atk||0)*q.mult),
-      def: Math.floor((f.def||0)*q.mult),
-      hp: Math.floor((f.hp||0)*q.mult)
+      name: realmGear+'·'+f.name, quality: q.name, slot: f.slot, realm:realmGear,
+      atk: Math.floor((f.atk||0)*q.mult*tierMult),
+      def: Math.floor((f.def||0)*q.mult*tierMult),
+      hp: Math.floor((f.hp||0)*q.mult*tierMult)
     };
     P.gearBag = P.gearBag || [];
     P.gearBag.push(inst);
@@ -3534,6 +3557,8 @@ function endBattle(reason){
       if(Math.random() < 0.06) addItem('jibao_dan',1);
       if(P.buffXinmo > 0) P.buffXinmo--;
       P.secretWins = (P.secretWins||0)+1;
+      P.secretClears = P.secretClears || {};
+      P.secretClears[b.secret.id] = (P.secretClears[b.secret.id]||0)+1;
       markDaily('secret');
     } else {
       // PVP 异步结算
@@ -3717,6 +3742,79 @@ function claimActiveBox(need){
 }
 
 /* ================= 渲染主界面 ================= */
+
+/* ================= 机缘兑换 / 灵兽 / 灵兽塔 / 扫荡 ================= */
+const PET_TYPES = {
+  rabbit:{name:'灵耳兔',icon:'🐇',desc:'敏捷灵巧：提升修为获取效率。',price:80,bonus:'修为获取 +3%/级'},
+  turtle:{name:'玄甲龟',icon:'🐢',desc:'厚甲护主：提升最大气血。',price:100,bonus:'最大气血 +5%/级'},
+  cat:{name:'云纹灵猫',icon:'🐈',desc:'灵巧护法：提升攻击。',price:100,bonus:'攻击 +3%/级'}
+};
+function petLevel(id){return Math.max(1,(P.pet?.level?.[id]||1));}
+function renderPet(){
+  P.pet=P.pet||{owned:[],active:null,level:{},exp:{}}; P.petTower=P.petTower||{floor:0,lastDate:'',today:0};
+  const owned=P.pet.owned||[];
+  const cards=Object.entries(PET_TYPES).map(([id,p])=>{
+    const has=owned.includes(id), lv=petLevel(id), active=P.pet.active===id;
+    return `<div class="item"><div class="info"><div class="t" style="font-size:16px">${p.icon} ${p.name}<small>${has?'已拥有 · Lv.'+lv:'未拥有'}</small></div><div class="s">${p.desc}<br>${p.bonus}</div></div><div class="act">${has?`<button class="btn small ${active?'jade':'gold'}" onclick="setActivePet('${id}')">${active?'出战中':'设为出战'}</button><button class="btn small" onclick="trainPet('${id}')">培养</button>`:`<button class="btn small gold" onclick="buyPet('${id}')">机缘×${p.price} 领养</button>`}</div></div>`;
+  }).join('');
+  const active=PET_TYPES[P.pet.active];
+  const tower=P.petTower;
+  const next=tower.floor+1;
+  return `<div class="card"><h3>灵兽园 · 缔结灵契</h3><div class="desc">灵兽会提供常驻属性加成。领养、出战与培养数据会保存到你的游戏存档。</div><div class="kv"><span>当前出战</span><span>${active?active.icon+' '+active.name:'尚未选择'}</span></div><div class="kv"><span>机缘</span><span>${fmt(P.bag.jiyuan||0)}</span></div><div class="list" style="margin-top:10px">${cards}</div></div>
+  <div class="card"><h3>灵兽塔 · 试炼之境</h3><div class="desc">每次挑战成功可获得兽魂石、兽灵果与灵兽精华，用于培养灵兽。每日最多挑战 10 次，失败不扣除资源。</div><div class="kv"><span>已通关层数</span><span>第 ${tower.floor} 层</span></div><div class="kv"><span>今日挑战</span><span>${tower.today||0}/10</span></div><div class="kv"><span>下一层建议战力</span><span>${Math.floor(180+next*95)}</span></div><button class="btn gold" style="width:100%;margin-top:10px" onclick="challengePetTower()" ${(tower.today||0)>=10?'disabled':''}>挑战第 ${next} 层</button></div>`;
+}
+function buyPet(id){
+  const p=PET_TYPES[id]; if(!p)return; P.pet=P.pet||{owned:[],active:null,level:{},exp:{}};
+  if(P.pet.owned.includes(id))return toast('已经领养过这只灵兽');
+  if((P.bag.jiyuan||0)<p.price)return toast('机缘不足：需要 '+p.price);
+  useItem('jiyuan',p.price); P.pet.owned.push(id); P.pet.level[id]=1; P.pet.exp[id]=0;
+  if(!P.pet.active)P.pet.active=id; scheduleSave();render();toast('成功领养 '+p.name+'！');
+}
+function setActivePet(id){if(!P.pet?.owned?.includes(id))return toast('尚未领养');P.pet.active=id;recomputeStats();scheduleSave();render();toast(PET_TYPES[id].name+' 已出战');}
+function trainPet(id){
+  if(!P.pet?.owned?.includes(id))return;
+  const lv=petLevel(id), cost=lv*2;
+  const needEssence=lv>=5?1:0;
+  if((P.bag.hunshi||0)<cost || (P.bag.shoulingguo||0)<1 || (P.bag.lingchongjinghua||0)<needEssence)return toast(`培养需要兽魂石×${cost}、兽灵果×1${needEssence?'、灵兽精华×1':''}`);
+  useItem('hunshi',cost);useItem('shoulingguo',1);if(needEssence)useItem('lingchongjinghua',1);P.pet.level[id]=lv+1;
+  recomputeStats();scheduleSave();render();toast(`${PET_TYPES[id].name} 成长至 Lv.${lv+1}`);
+}
+function challengePetTower(){
+  P.petTower=P.petTower||{floor:0,lastDate:'',today:0};
+  const today=todayStr();if(P.petTower.lastDate!==today){P.petTower.lastDate=today;P.petTower.today=0;}
+  if(P.petTower.today>=10)return toast('今日灵兽塔挑战次数已用完');
+  const floor=(P.petTower.floor||0)+1, need=180+floor*95;
+  const power=P.atk*5+P.def*4+P.maxHp*.35+P.maxMp*.15;
+  P.petTower.today++;
+  if(power<need){scheduleSave();render();return modal('挑战未通过',`当前综合战力约 ${Math.floor(power)}，本层建议战力 ${need}。提升境界、装备或培养灵兽后再来挑战。`);}
+  P.petTower.floor=floor;addItem('hunshi',2+Math.floor(floor/3));addItem('shoulingguo',1+Math.floor(floor/5));if(floor%3===0)addItem('lingchongjinghua',1);
+  scheduleSave();render();modal('灵兽塔通关',`成功通过第 ${floor} 层！获得兽魂石、兽灵果${floor%3===0}及灵兽精华×1${floor%3===0?'':'（每三层额外获得）'}。`);
+}
+function renderJiyuanShop(){
+  const goods=[
+    {id:'hunshi',name:'兽魂石',cost:12,num:3,desc:'灵兽培养基础材料'},
+    {id:'shoulingguo',name:'兽灵果',cost:18,num:2,desc:'灵兽升级必需材料'},
+    {id:'lingchongjinghua',name:'灵兽精华',cost:35,num:1,desc:'稀有培养材料'},
+    {id:'qixuedan',name:'回春丹',cost:8,num:2,desc:'恢复 40% 最大气血'},
+    {id:'linglidan',name:'凝灵丹',cost:8,num:2,desc:'恢复 40% 最大灵力'},
+    {id:'lingcao',name:'灵草',cost:5,num:5,desc:'炼丹材料'}
+  ];
+  return `<div class="card"><h3>机缘阁 · 机缘兑换</h3><div class="desc">机缘可在此兑换修炼、炼丹与灵兽资源。兑换会立即扣除机缘并放入储物袋。</div><div class="kv"><span>持有机缘</span><b>${fmt(P.bag.jiyuan||0)}</b></div><div class="list" style="margin-top:10px">${goods.map(g=>`<div class="item"><div class="info"><div class="t">${ITEMS[g.id]?.icon||'物'} ${g.name} ×${g.num}</div><div class="s">${g.desc} · 价格：机缘×${g.cost}</div></div><div class="act"><button class="btn small gold" onclick="exchangeJiyuan('${g.id}',${g.cost},${g.num})" ${(P.bag.jiyuan||0)<g.cost?'disabled':''}>兑换</button></div></div>`).join('')}</div></div>`;
+}
+function exchangeJiyuan(id,cost,num){if((P.bag.jiyuan||0)<cost)return toast('机缘不足');useItem('jiyuan',cost);addItem(id,num);scheduleSave();render();toast(`兑换成功：${ITEMS[id].name}×${num}`);}
+function sweepSecret(id,count=1){
+  const sec=SECRETS.find(x=>x.id===id);if(!sec)return;
+  if(!(P.secretClears?.[id]>0))return toast('必须先亲自击败该秘境，才能扫荡');
+  if(REALMS.indexOf(sec.realm)>realmIndex())return toast('当前境界尚未解锁该秘境');
+  count=Math.max(1,Math.min(10,Math.floor(count)));
+  for(let i=0;i<count;i++){
+    const mat=sec.mats[Math.floor(Math.random()*sec.mats.length)];
+    addItem(mat,1+Math.floor(Math.random()*2));addItem('lingshi',20+Math.floor(Math.random()*30));
+    if(Math.random()<.1)addItem('hunshi',1);if(Math.random()<.06)addItem('jibao_dan',1);
+  }
+  scheduleSave();render();toast(`${sec.name}扫荡完成×${count}，奖励已放入储物袋`);
+}
+
 function render(){
   if(!P.started) return;
   recomputeStats();
@@ -3730,6 +3828,8 @@ function render(){
     if(xiuRaf){ cancelAnimationFrame(xiuRaf); xiuRaf = 0; xiuCtx = null; }
     if(currentTab === 'zhan') view.innerHTML = renderZhan();
     else if(currentTab === 'bag') view.innerHTML = renderBag();
+    else if(currentTab === 'pet') view.innerHTML = renderPet();
+    else if(currentTab === 'shop') view.innerHTML = renderJiyuanShop();
     else if(currentTab === 'task') view.innerHTML = renderTask();
     else if(currentTab === 'rank') view.innerHTML = renderRank();
   }
@@ -4028,12 +4128,12 @@ function renderZhan(){
           <div class="s">掉落：${s.mats.map(m=>(ITEMS[m]||{name:m}).name).join('、')} · 妖兽气血 ${e.hp} / 攻 ${e.atk}</div>
         </div>
         <div class="act">${unlocked
-          ? `<button class="btn small gold" onclick="startBattle({mode:'pve', secret:SECRETS[${i}]})">挑战</button>`
+          ? `<button class="btn small gold" onclick="startBattle({mode:'pve', secret:SECRETS[${i}]})">挑战</button>${(P.secretClears?.[s.id]||0)>0?`<button class="btn small jade" onclick="sweepSecret('${s.id}',1)">扫荡×1</button>`:''}`
           : `<span style="color:var(--ink3);font-size:11px">需${s.realm}</span>`}</div>
       </div>`;
     }).join('');
     return `<div class="card"><h3>秘境</h3>${tabs}
-      <div class="desc">修士与飞剑同屏交锋，自动战斗可随时手动接管。胜可得灵草、玄铁、灵石。</div>
+      <div class="desc">修士与飞剑同屏交锋，自动战斗可随时手动接管。首次击败秘境后开放扫荡；扫荡只可用于已通关秘境，奖励按该秘境正常掉落规则结算。</div>
       <div class="list" style="margin-top:9px">${list}</div></div>`;
   }
 
@@ -4072,7 +4172,7 @@ function renderBag(){
     const bag = Object.entries(P.bag).filter(([k,v])=>v>0);
     const bagHtml = bag.length ? bag.map(([k,v])=>{
       const it = ITEMS[k] || {name:k,icon:'匣',desc:''};
-      const usable = ['julingdan','tupo_box','canpi','jibao_dan'].includes(k);
+      const usable = ['julingdan','tupo_box','canpi','jibao_dan','qixuedan','linglidan'].includes(k);
       return `<div class="item">
         <div class="info"><div class="t">${it.icon} ${it.name} ×${v}</div><div class="s">${it.desc||''}</div></div>
         <div class="act">${usable?`<button class="btn small gold" onclick="useBagItem('${k}')">使用</button>`:''}</div>
