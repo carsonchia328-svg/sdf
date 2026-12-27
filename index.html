@@ -1238,12 +1238,15 @@ function breakthroughFx(success){
 
 function tryBreakSmall(){
   if(P.layer >= 10) return modal('大境界突破','请先进行大境界突破。');
-  if(P.xiuwei < xiuweiNeed()) return modal('修为不足','还需更多修为。');
+  const need = xiuweiNeed();
+  if(P.xiuwei < need) return modal('修为不足','还需更多修为。');
   if(Math.random() < 0.95){
-    P.layer++; P.xiuwei = 0;
+    // 突破只扣除本次门槛，超出的修为保留到下一层。
+    P.xiuwei = Math.max(0, P.xiuwei - need);
+    P.layer++;
     recomputeStats(); P.hp = P.maxHp; P.mp = P.maxMp;
     breakthroughFx(true);
-    modal('突破成功', `道韵流转，突破至 <b>${P.realm}${P.layer}层</b>。`);
+    modal('突破成功', `道韵流转，突破至 <b>${P.realm}${P.layer}层</b>。<br>溢出修为已保留：<b>${Math.floor(P.xiuwei)}</b>。`);
   } else {
     P.xiuwei *= 0.8;
     breakthroughFx(false);
@@ -1255,14 +1258,15 @@ function tryBreakSmall(){
 
 function tryBreakBig(){
   if(P.layer < 10) return modal('尚早','需本境界第十层圆满。');
-  if(P.xiuwei < xiuweiNeed()) return modal('修为不足','修为未满。');
+  const need = xiuweiNeed();
+  if(P.xiuwei < need) return modal('修为不足','修为未满。');
 
   if(realmIndex() >= REALMS.length-1){
     addItem('jiyuan', 100);
     addItem('lingshi', 10000);
-    P.xiuwei = 0;
+    P.xiuwei = Math.max(0, P.xiuwei - need);
     breakthroughFx(true);
-    modal('飞升圆满','化神圆满，道法通玄！<b>已至当前版本巅峰</b>，获机缘×100、灵石×10000。');
+    modal('飞升圆满',`化神圆满，道法通玄！<b>已至当前版本巅峰</b>，获机缘×100、灵石×10000。<br>突破后剩余修为：<b>${Math.floor(P.xiuwei)}</b>。`);
     scheduleSave(); render(); return;
   }
 
@@ -1276,12 +1280,14 @@ function tryBreakBig(){
   }
 
   if(Math.random() < rate){
+    // 大境界突破同样只扣除当前境界第十层的需求，剩余修为带入新境界。
+    P.xiuwei = Math.max(0, P.xiuwei - need);
     P.realm = nextRealm();
-    P.layer = 1; P.xiuwei = 0;
+    P.layer = 1;
     recomputeStats(); P.hp = P.maxHp; P.mp = P.maxMp;
     addItem('jiyuan', 10 + realmIndex()*10);
     breakthroughFx(true);
-    modal('突破成功', `天降异象，成功突破至 <b>${P.realm}期</b>！${usedDan}`);
+    modal('突破成功', `天降异象，成功突破至 <b>${P.realm}期</b>！<br>溢出修为已保留：<b>${Math.floor(P.xiuwei)}</b>。${usedDan}`);
   } else {
     P.xiuwei *= 0.8;
     const ev = ['心魔','经脉受损','顿悟','宇恒护持'][Math.floor(Math.random()*4)];
@@ -3897,18 +3903,20 @@ function renderCultivationGrowthCard(){
   const dCost=500*dLv, yCost=300*yLv, lingshi=P.bag.lingshi||0;
   const basePerMin=60, slowFactor=(P.buffJing>0?.5:1), actualPerMin=basePerMin*total*slowFactor;
   return `<div class="card"><h3>洞天与宇恒指点 · 等级数据</h3>
-    <div class="desc">这里显示当前等级、实际修炼增益、升级后的变化和灵石消耗。每升一级都会保留在存档中。</div>
+    <div class="desc">洞天改善洞府灵气环境（每级+8%），宇恒前辈传授修炼诀窍（每级+2%）；两项都会提高在线与离线修为获取速度，并且相乘叠加。这里可查看等级、效果与灵石消耗，升级记录会保存到存档。</div>
     <div class="cultivation-upgrade">
       <div class="upgrade-tile"><div class="u-title">洞天</div><div class="u-level">当前等级 Lv.${dLv}</div>
+        <div class="desc" style="margin:6px 0 8px">作用：改善洞府灵气环境，让你在线修炼和离线修炼时获得更多修为。每升一级，修为获取倍率增加 8%。</div>
         <div class="u-value">当前修为增益：<b>+${Math.round((dBonus-1)*100)}%</b><br>当前倍率：×${dBonus.toFixed(2)}<br>升级后增益：+${dLv*8}%<br>升级消耗：${fmt(dCost)} 灵石</div>
         <button class="btn small gold" style="width:100%" ${lingshi>=dCost?'':'disabled'} onclick="upDongtian()">升级洞天</button>
       </div>
       <div class="upgrade-tile"><div class="u-title">宇恒前辈的指点</div><div class="u-level">指点等级 Lv.${yLv}</div>
+        <div class="desc" style="margin:6px 0 8px">作用：前辈传授吐纳与运功诀窍，提高你每次修炼获得的修为。每升一级，修为获取倍率增加 2%。</div>
         <div class="u-value">当前修为获取效率：<b>+${Math.round((yBonus-1)*100)}%</b><br>当前指点倍率：×${yBonus.toFixed(2)}<br>参悟下一层后：+${yLv*2}%<br>参悟所需：${fmt(yCost)} 灵石</div>
         <button class="btn small jade" style="width:100%" ${lingshi>=yCost?'':'disabled'} onclick="upYuheng()">参悟指点</button>
       </div>
     </div>
-    <div class="upgrade-total"><b>综合基础倍率：×${total.toFixed(3)}</b><br>当前修炼速度：${slowFactor===.5?'心魔影响中 · 速度减半':'正常速度'}<br>按基础每分钟 60 点估算，目前约获得 <b>${Math.floor(actualPerMin)} 点修为/分钟</b>（${Math.floor(actualPerMin*60)} 点/小时）。离线修炼最多累计 8 小时。</div>
+    <div class="upgrade-total"><b>综合基础倍率：×${total.toFixed(3)}</b><br>洞天与前辈指点是两项独立加成，会相乘叠加；两者最终都提高修为获取速度，并非重复扣费或互相覆盖。<br>当前修炼速度：${slowFactor===.5?'心魔影响中 · 速度减半':'正常速度'}<br>按基础每分钟 60 点估算，目前约获得 <b>${Math.floor(actualPerMin)} 点修为/分钟</b>（${Math.floor(actualPerMin*60)} 点/小时）。离线修炼最多累计 8 小时。</div>
     <div class="kv"><span>当前灵石</span><span>${fmt(lingshi)}</span></div>
   </div>`;
 }
@@ -4366,6 +4374,8 @@ async function enterGame(){
   $('game').classList.remove('hidden');
   P.started = true;
   recomputeStats();
+  // 必须在首次自动存档之前结算离线时间；否则 scheduleSave/saveLocal 会先刷新 lastTick，导致离线收益丢失。
+  tick();
   await fetchMails();
   await loadPvpOpponents();
   await loadLeaderboard();
